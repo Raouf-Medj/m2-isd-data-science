@@ -1,7 +1,9 @@
 # Your main Pareto front for the current milestone (update at every tag)
-# d2: neural model zoo, LibriSpeech test-clean (200 utterances), CPU, task=asr, cfg_batch=1
-quality: {column: wer, direction: min}          # word error rate
-cost:    {column: lat_p90_ms, direction: min}   # 90th percentile of the time to transcribe one utterance (batch 1)
-budget:  1000                                   # ms (p90) for a ~6.7 s utterance: the push-to-talk answer must arrive within about a second
-claimed_front: [facebook/wav2vec2-base-960h]    # dominates whisper-tiny.en and moonshine-tiny in (wer, lat_p90_ms); batch-16 rows are all dominated
-chosen: facebook/wav2vec2-base-960h             # WER 3.32 %, p90 814 ms < budget (see DECISIONS.md D2, D3)
+# d3: streaming for a push-to-talk assistant, 20 LibriSpeech test-clean utterances, laptop CPU (the demo machine),
+# task=asr_streaming, cfg_milestone=d3 (rows with cfg_policy and finish_p50; the 6 older rows of 24 Nov have neither)
+# figure: results/figures/streaming_pareto.png (python -m scripts.plot_streaming --budget 0.2)
+quality: {column: wer_stream, direction: min}   # WER of the committed (streamed) text
+cost:    {column: finish_p50, direction: min}   # median wait after the user releases the button, in seconds
+budget:  0.2                                    # s: the answer must follow the release within 200 ms (and WER <= 5 %, DECISIONS.md D5)
+claimed_front: [reference/fastconformer-114M-int8, student/zipformer-20M+lead1s]   # (2.09 %, 0.180 s) and (10.70 %, 0.027 s); every re-decoded config and the 20M without lead are dominated
+chosen: reference/fastconformer-114M-int8       # WER 2.09 %, finish_p50 0.180 s < 0.2 s, lag_p50 0.68 s (see DECISIONS.md D5)

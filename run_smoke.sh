@@ -6,3 +6,5 @@
 set -euo pipefail
 python -m pytest -q tests/public
 # add your own commands below, e.g. 20 digit strings through your decoder, or 5 LibriSpeech utterances
+# day 3: LocalAgreement-2 and the real-time clock on the mock recogniser (a few seconds, no model download)
+python -m speech.streaming_sim --selftest
