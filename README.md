@@ -14,6 +14,33 @@ real-time constraints). Each group starts its own Git repository from it.
 - Datasets are downloaded by `scripts/fetch_data.py` (same command on macOS, Linux and Windows) and are not in the
   repository.
 
+## Our group: results, how to rerun them, who did what
+Our report is `REPORT.md`, our decisions `DECISIONS.md` (D1–D6), the slides `slides.pdf`. Every number comes
+from `results/results.jsonl`. After the setup below, from the repository root (Windows PowerShell: same commands,
+set the milestone with `$env:DSP_MILESTONE = "d3"`):
+```bash
+export DSP_MILESTONE=d1; python -m speech.run_classical_baseline --fsdd data/fsdd/recordings --part isolated   # also lm, connected, beam, plot
+export DSP_MILESTONE=d2; python -m speech.asr_benchmark                       # model zoo (D2, D3)
+python -m speech.ctc_lm --arpa data/lm/3-gram.pruned.1e-7.arpa --model facebook/wav2vec2-base-960h   # D4 (needs kenlm)
+python -m scripts.plot_ctc_decoding
+export DSP_MILESTONE=d3; python -m speech.streaming_sim                       # D5: 7 graded rows (~1 h on our laptop, Whisper is slow)
+python -m speech.streaming_sim --models reference/zipformer-20M-int8 student/zipformer-20M+lead1s
+python -m asr_demo.replay --librispeech data/LibriSpeech --n 8 --backends hf/whisper-tiny.en hf/wav2vec2-base-960h "student/local-agreement(wav2vec2-base-960h)" reference/fastconformer-114M-int8 reference/zipformer-20M-int8 student/zipformer-20M+lead1s
+python -m scripts.plot_streaming --budget 0.2
+export DSP_MILESTONE=final; python -m scripts.limits_noise                    # D6: limits study, ~6 min
+python -m scripts.make_slides                                                 # slides.pdf from the figures
+bash run_smoke.sh                                                             # < 2 min end-to-end check
+```
+
+Contributions (from the git history; each member checks their own line):
+- **AbdelBakiY**: day 1 connected-digit benchmark and Windows fixes; day 2 `greedy_ctc` and `sweep`, decisions D2–D3;
+  day 3 course-update merge, streaming holes, streaming benchmarks and replay, decision D5; final limits study (D6),
+  report and slides.
+- **haceneourlis**: day 1 `recognise_isolated`, `WordLoopDecoder._build`, isolated-digit and n-gram experiments (D1);
+  day 2 CTC + n-gram decoding sweep and decision D4; day 3 first `simulate_streaming` and streaming rows.
+- **Raouf-Medj**: day 1 `pareto_mask_array` and `train_bigram`; day 2 CTC + LM work (`ctc_lm`).
+- **mohand**: day 1 `NGramLM` and `decode_emissions`; day 2 first version of `bench_model`.
+
 ## Setup
 Everything runs on a laptop CPU, on macOS, Linux and Windows. You need **Python 3.12** and a recent `git`;
 with uv (below) you do not even need to install Python: uv downloads 3.12 for you. Run every command from the

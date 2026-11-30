@@ -8,3 +8,5 @@ __pycache__/
 
 # day 3: LibriSpeech audio exported by asr_demo.replay / the notebooks (data, re-created on demand)
 results/librispeech_wavs/
+# run_smoke.sh outputs
+results/smoke/
