@@ -1,58 +1,71 @@
 # Decision log
 
-One entry per scientific choice, at least one per milestone. Keep entries short and factual: the oral
-exam asks you to defend them, including the alternatives you rejected.
+One entry per choice we made. Every number comes from a row of `results/results.jsonl` or a figure in
+`results/figures/`.
 
-## D1 — Acoustic model: S5M2 (5 states × 2 mixtures)   (milestone: d1)
-- Question: which GMM-HMM configuration should we use as the acoustic model?
-- Alternatives: 8 configurations: states ∈ {2, 3, 5, 8} × mixtures ∈ {1, 2}.
-- Protocol: FSDD digits, 300 test files, tested clean and under 4 degradations (white noise, babble, reverb, telephone), plus one unseen speaker. We measured accuracy, latency and model size. One run per configuration.
-- Evidence (`results/figures/isolated_digits.png`): S5M2 and S8M2 both reach 99.0 % clean. S5M2 is better on white noise (79.0 vs 77.3 %), S8M2 slightly better on babble and telephone (1–3 pts, within the error margin). S8M2 is 1.6× bigger and was about 3× slower. S3M2 is faster (8 ms) but clearly less robust (71.7 % on white noise).
-- Decision: S5M2: same accuracy as S8M2, smaller and faster. We also use it for connected digits.
-- Would change our mind if: we needed latency below 10 ms (we would take S3M2), or new runs showed S8M2 is not slower (latency varies between runs).
+## D1 — Digit models: 5 states × 2 Gaussians   (milestone: d1)
+- Question: which size of GMM-HMM should we use to recognise spoken digits?
+- Alternatives: 8 sizes: 2, 3, 5 or 8 states × 1 or 2 Gaussians.
+- Protocol: FSDD, 300 test recordings, clean and with 4 degradations (white noise, babble, reverberation, telephone), plus one unseen speaker. We measured accuracy, time per digit and number of parameters. One run each.
+- Evidence (rows `task=gmm_isolated`; `results/figures/isolated_digits.png`): 5×2 and 8×2 both reach 99.0 % on clean audio. With white noise, 79.0 % vs 77.3 % (about 5 recordings apart, so not a real difference). 8×2 is 1.6× bigger and about 3× slower (40 ms vs 14 ms per digit). 3×2 is the fastest (8 ms) but clearly worse with noise (71.7 %).
+- Decision: 5 states × 2 Gaussians: the same accuracy as the biggest model, smaller and faster.
+- Would change our mind if: we needed less than 10 ms per digit (then 3 states × 2).
 
-## D2 — Neural model for push-to-talk: wav2vec2-base-960h at batch 1   (milestone: d2)
-- Question: which pretrained recogniser of the model zoo should we use for an interactive (one utterance at a time) assistant on a laptop CPU?
-- Alternatives: 3 families of small models: Whisper (`openai/whisper-tiny.en`, 37.8 M params, encoder-decoder), wav2vec2 CTC (`facebook/wav2vec2-base-960h`, 94.4 M), Moonshine (`UsefulSensors/moonshine-tiny`, 27.1 M).
-- Protocol: the same 200 LibriSpeech test-clean utterances (22.5 min of audio), CPU only (Windows 11, 12 logical CPUs), fp32, one run per configuration, `python -m speech.asr_benchmark`. Metrics: WER, RTF, latency per utterance (p50/p90), parameters.
-- Evidence (rows `task=asr, cfg_batch=1, cfg_milestone=d2`; `results/figures/asr_pareto.png`): wav2vec2-base-960h has the lowest WER (3.32 %) and is also the fastest (RTF 0.062, p90 814 ms); Moonshine-tiny 3.61 % (RTF 0.084, p90 1141 ms); Whisper-tiny.en 4.97 % (RTF 0.173, p90 1854 ms). wav2vec2 alone is on the (WER, lat_p90_ms) and (WER, RTF) fronts; Moonshine-tiny joins the front only on (WER, parameters), being 3.5× smaller.
-- Decision: wav2vec2-base-960h at batch 1. It is also a CTC model, so it is the one we extend with an external n-gram LM in the afternoon.
-- Would change our mind if: memory or download size became the constraint (Moonshine-tiny: +0.3 pt WER for 3.5× fewer parameters), or the larger models we have not measured yet (Whisper base/small, wav2vec2-large) gave a much lower WER within the latency budget. Caveat: `cpu_maxrss_mb` is the peak of the whole process, which benchmarks all models in turn, so it cannot be used to compare their memory.
+## D2 — Neural model: wav2vec2-base-960h   (milestone: d2)
+- Question: which pretrained model should transcribe one sentence at a time on our laptop CPU?
+- Alternatives: Whisper-tiny.en (38 M parameters), wav2vec2-base-960h (94 M), Moonshine-tiny (27 M).
+- Protocol: the same 200 LibriSpeech test-clean sentences (22.5 min of audio), CPU only, one sentence at a time, one run (`python -m speech.asr_benchmark`). We measured WER, RTF (computing time ÷ audio length) and latency (median and p90).
+- Evidence (rows `task=asr, cfg_batch=1`; `results/figures/asr_pareto.png`): wav2vec2 3.32 % WER, RTF 0.062, p90 0.81 s. Moonshine 3.61 %, RTF 0.084, p90 1.14 s. Whisper 4.97 %, RTF 0.173, p90 1.85 s.
+- Decision: wav2vec2-base-960h: the fewest errors and the fastest. It is a CTC model, so we can add an n-gram language model to it (D4).
+- Would change our mind if: model size mattered most (Moonshine is 3.5× smaller for +0.3 point of WER).
 
-## D3 — Batch size on CPU: batch 1, not 16   (milestone: d2)
-- Question: does batching (16 utterances per call) pay off on a laptop CPU, as it does on a GPU?
-- Alternatives: batch 1 (latency, interactive use) vs batch 16 (throughput, offline transcription), same 3 models and data as D2.
-- Protocol: as D2; RTF = total processing time / audio duration.
-- Evidence (rows `task=asr, cfg_milestone=d2`): batch 16 is slower in throughput for all three models: RTF 0.173 → 0.192 (Whisper-tiny.en), 0.062 → 0.160 (wav2vec2), 0.084 → 0.192 (Moonshine-tiny); a request then waits a whole batch (p90 22.8–29.9 s). Batching also padded the utterances to the longest one: wav2vec2-base-960h's WER rose from 3.32 % to 24.47 %, while Whisper-tiny.en (4.97 %) and Moonshine-tiny (3.61 → 3.64 %) were practically unchanged. Our hypothesis, not yet verified: this wav2vec2 checkpoint is used without an attention mask, so the zero padding is seen as audio.
-- Decision: batch 1 everywhere on CPU. On a CPU one utterance already keeps the cores busy, and batching only adds padding.
-- Would change our mind if: a GPU run showed batch 16 lowering the RTF (the expected result on a GPU), or batching utterances of similar length (less padding) closed the gap.
+## D3 — One sentence at a time, not 16   (milestone: d2)
+- Question: on a CPU, is it faster to process 16 sentences at once?
+- Alternatives: batch 1 vs batch 16, same models and data as D2.
+- Protocol: as D2.
+- Evidence (rows `task=asr`): batch 16 is slower for all three models (wav2vec2: RTF 0.062 → 0.160), and each request waits for the whole batch (p90 23 to 30 s). Padding also broke wav2vec2: 3.32 % → 24.47 % WER. Our guess, not checked: this model is run without an attention mask, so it hears the padding as audio.
+- Decision: one sentence at a time.
+- Would change our mind if: on a GPU, batching turned out faster.
 
-## D4 — Language model: wav2vec2-base-960h + pruned 3-gram (α = 0.5, β = 1.0, N_beam = 50)   (milestone: d2)
-- Question: should our CTC model (D2) get an explicit n-gram LM for push-to-talk, with which decoder settings, and how does that compare with the implicit LM of an encoder-decoder model (Whisper's decoder)?
-- Alternatives: greedy CTC (no search, no LM); prefix beam search without LM, N_beam ∈ {10, 50, 100}; beam + LibriSpeech pruned 3-gram (`3-gram.pruned.1e-7.arpa`), α ∈ {0.3, 0.5, 1.0, 2.0} × β ∈ {0, 1, 2} × N_beam ∈ {10, 50, 100}. Two acoustic models: wav2vec2-base-100h (the script's default) and wav2vec2-base-960h (D2). Implicit LM: Whisper-tiny.en and Moonshine-tiny (D2 rows). 4-gram not tried.
-- Protocol: `python -m speech.ctc_lm --arpa data/lm/3-gram.pruned.1e-7.arpa [--model ...]` on the 200 utterances of D2: grid swept on the first 100 (dev, 1881 words), the best dev point decoded once on the other 100 (test, 1858 words). CPU, one run, WSL2 on another laptop than the D2 rows (8 vs 12 logical CPUs), so times are not comparable across the two tasks. `ms_per_utt` is the decoding time only: the network's forward pass and the LM loading are not included.
-- Evidence (rows `task=ctc_decoding, cfg_milestone=d2`; `results/speech_ctc_lm/ctc_lm_wav2vec2-base-*.csv`; `results/figures/ctc_decoding_pareto.png`, from `python -m scripts.plot_ctc_decoding`): search alone does not help: beam without LM equals greedy on dev (960h: 3.24 % for every N_beam; 100h: 6.11–6.17 % vs 6.11 %) and differs by at most 5 words on test. The LM does: test WER greedy → beam + 3-gram is 3.39 % → 2.85 % for 960h (about 10 fewer errors out of 1858 words, −16 % relative) and 5.92 % → 3.93 % for 100h (about 37 fewer, −34 %): the weaker the acoustic model, the more the LM helps. α is the knob that matters: on dev (960h), α ∈ {0.3, 0.5, 1.0} gives 2.34–2.76 % but α = 2.0 gives 5.10–6.11 %, worse than greedy (the LM overrides the acoustics); a larger β partly compensates there (6.11 → 5.37 % at N_beam 10), while at α ≤ 1 it moves the WER by at most 0.11 pt (about 2 words). N_beam 10, 50 and 100 are within 0.11 pt (about 2 words) at α = 0.5, β = 1.0. Cost: decoding goes from 0.1 to 4.8 ms per utterance (960h, test; 13.5 ms for 100h), about 1.5 % of the network's p50 latency (315 ms, D2 rows, other laptop), plus a 98 MB ARPA file (`data/lm`) next to the model's 94.4 M fp32 parameters (≈ 378 MB). Implicit LM: Whisper-tiny.en has 4.97 % WER at p50 1035 ms / p90 1854 ms (its decoder cost is inside that latency), Moonshine-tiny 3.61 % at p90 1141 ms, while wav2vec2-base-960h is already at 3.32 % greedy with p50 315 ms / p90 814 ms (same 200 utterances, D2 rows).
-- Decision: wav2vec2-base-960h + pruned 3-gram, α = 0.5, β = 1.0, N_beam = 50 (the best dev point; N_beam = 10 is equal within noise and would be our pick if decoding time mattered, but at about 5 ms it does not). Explicit LM rather than implicit: on our rows the CTC model is both more accurate and faster than Whisper-tiny.en, the LM costs a few milliseconds, and it can be swapped for another domain without retraining the acoustic model.
-- Would change our mind if: memory was the constraint (the LM's RAM was not measured; greedy costs +0.5 pt); the assistant's queries are far from LibriSpeech's book text, since a mismatched LM can hurt (day 1, matched vs mismatched LM); a significance test over utterances (e.g. bootstrap) showed that 10 errors out of 1858 words is noise; or a full-pipeline latency measured on one machine (network + decoding) changed the picture.
+## D4 — Language model: wav2vec2-960h + 3-gram, α = 0.5, β = 1, 50 candidates   (milestone: d2)
+- Question: does an n-gram language model help our CTC model, and with which settings?
+- Alternatives: greedy decoding; beam search without a language model; beam search with a pruned 3-gram, α ∈ {0.3, 0.5, 1, 2} × β ∈ {0, 1, 2} × N_beam ∈ {10, 50, 100}. For wav2vec2-base-100h and -960h.
+- Protocol: `python -m speech.ctc_lm --arpa data/lm/3-gram.pruned.1e-7.arpa` on the 200 sentences of D2. Settings chosen on the first 100 (dev); the best one tested once on the other 100 (test). We timed the decoding only. Run under WSL on another laptop than D2.
+- Evidence (rows `task=ctc_decoding`; `results/figures/ctc_decoding_pareto.png`): beam search alone does not help (dev 3.24 %, same as greedy). With the 3-gram, test WER goes from 3.39 % to 2.85 % for 960h (about 10 fewer errors in 1858 words) and from 5.92 % to 3.93 % for 100h. α is the setting that matters: 0.3 to 1.0 gives 2.34–2.76 % on dev, α = 2 gives 5.10–6.11 %, worse than no language model. Cost: about 5 ms of decoding per sentence.
+- Decision: wav2vec2-base-960h + 3-gram, α = 0.5, β = 1, N_beam = 50.
+- Would change our mind if: a significance test showed that 10 errors is noise, or users' sentences are very different from LibriSpeech text (a mismatched language model hurts, as on day 1).
 
-## D5 — Deployment behind the push-to-talk button: the native streaming transducer FastConformer-114M int8   (milestone: d3)
-- Question: which system do we deploy for a push-to-talk assistant on our laptop CPU (the demo machine), with which budget, and what does the demo show for it?
-- Alternatives: (a) re-decoding an offline model with LocalAgreement-2 (`speech/streaming_sim.py`) at step ∈ {0.5, 1, 2} s, for Whisper-tiny.en and wav2vec2-base-960h (our D2 model, greedy); (b) native streaming transducers: `reference/fastconformer-114M-int8`, `reference/zipformer-20M-int8`, and the same 20M zipformer with 1 s of silence fed first (`student/zipformer-20M+lead1s`, `my_backends.py`). Our D4 system (wav2vec2-960h + 3-gram) could not be measured: `kenlm` needs a C++ compiler that this laptop does not have (the demo lists it as unavailable).
-- Budget (push-to-talk): wait after release `finish_p50` ≤ 0.2 s (feels immediate), WER ≤ 5 %. The commit lag matters less, since the user reads the answer after releasing; it is our second axis.
-- Protocol: `python -m speech.streaming_sim` (7 graded rows) then `--models reference/zipformer-20M-int8 student/zipformer-20M+lead1s` (2 extra rows): the same 20 LibriSpeech test-clean utterances, simulated real-time clock with the measured compute of each call, commit lag from a CTC forced alignment of the references. Demo check: `python -m asr_demo.replay --librispeech data/LibriSpeech --n 8 --backends ...` (100 ms chunks then release, as the browser does). All on one laptop: Windows 11, AMD Zen 2 CPU, 8 logical CPUs, CPU only, one run.
-- Evidence (rows `task=asr_streaming, cfg_milestone=d3` with `cfg_policy`; `results/figures/streaming_pareto.png`; rows `task=demo_replay, cfg_milestone=d3`):
-  - FastConformer-114M int8: WER 2.09 %, lag p50 0.68 s / p90 0.87 s, finish_p50 0.180 s, RTF 0.32, never behind. It is alone on the (WER, lag_p50) front and on the (WER, finish_p50) front inside the budget.
-  - wav2vec2-960h + LocalAgreement-2: WER 3.39 % at every step (offline 3.66 %); lag p50 1.57 / 2.37 / 3.75 s and finish_p50 1.40 / 1.30 / 0.92 s at step 0.5 / 1 / 2 s; behind on 45 / 15 / 0 % of the utterances. The finish delay is about one decoding of the whole buffer, so it grows with the utterance and is 4.6× to 7.0× the budget.
-  - Whisper-tiny.en + LocalAgreement-2: WER 5.22 / 4.96 / 4.70 %, lag p50 6.9 / 6.1 / 6.5 s, finish_p50 4.96 / 3.88 / 3.83 s, behind on 100 / 100 / 60 % of the utterances (Whisper pads every call to 30 s). Caveat: its RTF (2.99 / 18.69 / 1.31) is not monotonic in the step and the run took 54 min; we suspect repeated-token loops on cut buffers, not checked.
-  - Zipformer-20M int8: WER 25.33 % at finish_p50 0.028 s; with 1 s of silence first, WER 10.70 % at 0.027 s (same lag, 0.72 s). The lead fixes the lost first words (−14.6 pts) but is still 2× over our WER budget: it stays on the front only as the low-latency, small-model end.
-  - Demo replay (8 utterances): FastConformer first partial p50 1000 ms, wait after release p50 187 ms (max 217 ms), RTF 0.32, mean per-utterance WER 5.3 % (one 11-word utterance alone has a WER of 36 %). Offline wav2vec2 waits 1301 ms (max 2304 ms), Whisper-tiny 2796 ms; the provided live LocalAgreement around wav2vec2 (0.5 s) waits 3863 ms p50 and up to 19.5 s, because the live session does not flush or skip updates and queues work. The 20M zipformer's first partial comes at 2100 ms, 1100 ms with the lead.
-- Decision: deploy `reference/fastconformer-114M-int8` (chunk 0.1 s). Prediction made from the simulator before the replay: first partial ≈ 1 s, wait after release ≈ 0.18 s, WER ≈ 2 % on read speech. The replay confirmed the first partial (1.0 s) and the wait (0.187 s, within the 0.2 s budget for every one of the 8 utterances). Its WER was higher (5.3 %), which is a different measure on fewer, shorter utterances, not a contradiction. We did not log live microphone requests for this report: the replay uses the demo's own pipeline and timing code (`asr_demo/metrics.py`), but our voices and rooms differ from LibriSpeech (accent, noise: D6 measures noise).
-- Would change our mind if: the live demo with our microphone shows a wait above 0.2 s or a WER far above 5 % (accent, noise); memory or download size became the constraint (the 20M zipformer with lead is about 5× smaller and 6× faster (RTF 0.05 vs 0.32), but 10.7 % WER); `kenlm` became available on the demo machine and our D4 decoder re-decoded at 2 s stayed above the budget (expected from the wav2vec2 rows: finish ≈ 0.9 s), or a GPU removed the re-decoding cost.
+## D5 — Deployment: the streaming transducer FastConformer-114M int8   (milestone: d3)
+- Question: which system do we put behind the push-to-talk button, on our laptop CPU?
+- Alternatives: (a) re-decode an offline model every 0.5, 1 or 2 s and show the words two runs agree on (LocalAgreement-2): Whisper-tiny.en, wav2vec2-base-960h. (b) streaming transducers: FastConformer-114M int8, Zipformer-20M int8, and Zipformer-20M with 1 s of silence first (ours, `my_backends.py`). Our D4 decoder could not run on this laptop: kenlm needs a C++ compiler (see D7).
+- Budget: wait after release (`finish_p50`) ≤ 0.2 s, and WER ≤ 5 %.
+- Protocol: `python -m speech.streaming_sim`, then `--models` for the zipformers: the same 20 LibriSpeech sentences, a simulated real-time clock with the measured computing time. Demo check: `python -m asr_demo.replay --librispeech data/LibriSpeech --n 8`, which feeds 100 ms chunks like the browser. All on AbdelBaki's laptop (Windows 11, AMD, 8 logical CPUs, CPU only), one run.
+- Evidence (rows `task=asr_streaming, cfg_milestone=d3`; `results/figures/streaming_pareto.png`; rows `task=demo_replay, cfg_milestone=d3`):
+  - FastConformer: 2.09 % WER, wait 0.18 s, commit lag 0.68 s. The only system within both limits.
+  - wav2vec2 + LocalAgreement: 3.39 % WER, wait 1.40 / 1.30 / 0.92 s at step 0.5 / 1 / 2 s. At release it must decode the whole sentence again.
+  - Whisper + LocalAgreement: 4.7 to 5.2 % WER, wait 3.8 to 5.0 s.
+  - Zipformer-20M: wait 0.03 s but 25.33 % WER (it loses the first words); 10.70 % with 1 s of silence first.
+  - Demo replay, 8 recordings: FastConformer shows its first text after 1.0 s and waits 187 ms after release (217 ms at most), as the simulator predicted.
+- Decision: deploy FastConformer-114M int8.
+- Would change our mind if: memory became the limit (the zipformer is about 5× smaller), a GPU made re-decoding cheap, or very short commands made re-decoding fast enough (D7).
 
-## D6 — Limits study: background noise; keep the transducer, and warn below 10 dB SNR   (milestone: final)
-- Question: our D5 choice was measured on clean read speech. Does it still hold when the user speaks in a noisy room, and how does it compare with our day-2 model?
-- Alternatives: the deployed system `reference/fastconformer-114M-int8` (D5) vs our day-2 model `facebook/wav2vec2-base-960h`, greedy (D2).
-- Protocol: one controlled factor, white noise (`speech/degrade.py`, the day-1 degradation) at SNR ∈ {clean, 20, 10, 5, 0} dB; everything else fixed: the same 20 LibriSpeech test-clean utterances as D5 (383 words, 137 s), the same noise samples for both systems (seeded per utterance and SNR), each recording fed like the demo (100 ms chunks, then release), CPU, one run. `python -m scripts.limits_noise`.
-- Evidence (rows `task=limits_noise, cfg_milestone=final`; `results/figures/limits_noise.png`): WER clean / 20 / 10 / 5 / 0 dB: FastConformer 2.09 / 4.18 / 3.66 / 9.92 / 28.46 % (8 / 16 / 14 / 38 / 109 errors); wav2vec2 3.66 / 5.22 / 19.06 / 59.53 / 89.30 % (14 / 20 / 73 / 228 / 342 errors). The clean values equal the D5 rows (same utterances). FastConformer 20 dB vs 10 dB differ by 2 errors: noise of the measure, not a real improvement. Noise does not change the cost: wait after release p50 0.17–0.19 s (FastConformer) and 0.86–0.94 s (wav2vec2) at every SNR.
-- Decision: keep FastConformer (D5). The gap grows with noise: at 10 dB it makes 5× fewer errors than wav2vec2 (14 vs 73), at 5 dB 6× fewer (38 vs 228). Its limit: down to 10 dB SNR the WER stays within our 5 % budget; at 5 dB it is about 10 %, at 0 dB unusable (28 %). In a deployment we would tell the user (or measure the SNR) when the room is too noisy.
-- Would change our mind if: real noise (babble, music, a fan) or reverberation behaved differently from white noise (only white noise was tested); a noise-robust model or speech enhancement front-end kept the 0.2 s budget; more utterances changed the ordering at 20 dB (the two systems are 4 errors apart there).
+## D6 — Limits: background noise; keep FastConformer, warn below 10 dB   (milestone: final)
+- Question: does our choice still hold when the room is noisy?
+- Alternatives: FastConformer (D5) vs wav2vec2-base-960h with greedy decoding (D2).
+- Protocol: white noise (`speech/degrade.py`) at SNR clean, 20, 10, 5 and 0 dB. Everything else fixed: the same 20 sentences as D5 (383 words), the same noise for both systems (seeded), each recording fed like the demo. One run (`python -m scripts.limits_noise`).
+- Evidence (rows `task=limits_noise, cfg_milestone=final`; `results/figures/limits_noise.png`): WER at clean / 20 / 10 / 5 / 0 dB: FastConformer 2.09 / 4.18 / 3.66 / 9.92 / 28.46 %; wav2vec2 3.66 / 5.22 / 19.06 / 59.53 / 89.30 %. Noise does not change the wait (FastConformer 0.17 to 0.19 s). FastConformer at 20 dB vs 10 dB differs by 2 errors: noise in the measurement, not an effect.
+- Decision: keep FastConformer. It stays under 5 % down to 10 dB; below that, the app should warn the user that the room is too noisy.
+- Would change our mind if: real noise (babble, music, echo) behaves differently from white noise.
+
+## D7 — Our own voices, on a second laptop: keep FastConformer   (milestone: final)
+- Question: all our tests used audiobook sentences. Does FastConformer still win with our own voices and short assistant commands? And does our D4 decoder work in the demo on a laptop that has a C++ compiler?
+- Alternatives: every system of the demo on the same recordings: FastConformer, Zipformer-20M (with 1 s of silence, and fp32), wav2vec2 + LocalAgreement, our D4 decoder (alone and with LocalAgreement), Whisper-tiny + LocalAgreement.
+- Protocol: `python -m asr_demo.server` on Hacene's laptop (Intel i7-11370H, 8 logical CPUs, WSL), where kenlm compiled, so our D4 decoder loads. We read the demo's prompts into the microphone ("set a timer for ten minutes", "how many kilometers are there in a marathon", …), then replayed the same recordings on the other systems with the Replay button. Informal: a few takes, one run, `DSP_MILESTONE` not set.
+- Evidence (rows `task=demo` and `task=demo_replay`, `cfg_milestone=untagged`, recordings `20261130-18*`; the sentences read are in `results/demo_recordings/*.txt`):
+  - "how many kilometers are there in a marathon" (3.8 s): FastConformer 12.5 % (only "kilometres" spelled the British way), Whisper + LocalAgreement 37.5 %, our D4 decoder 62.5 %, wav2vec2 + LocalAgreement 75 %, zipformer + silence 75 %.
+  - "set a timer for ten minutes" (2.2 s): FastConformer 16.7 %, wav2vec2 + LocalAgreement 33 %, Whisper + LocalAgreement 33 %, our D4 decoder 50 %, zipformer 100 %.
+  - "the quick brown fox jumps over the lazy dog" (4.0 s): every system 0 % errors.
+  - Wait after release: FastConformer 114 to 174 ms on every take after the first one (the first request after starting the server waited 1.9 s: warm-up). Re-decoding grows with the command: wav2vec2 + LocalAgreement 171 to 195 ms on 1.9 to 2.2 s commands, 286 to 303 ms on 3.8 to 4.0 s commands; our D4 decoder 191 to 323 ms on 2.2 to 4.0 s commands, and 1.3 s with LocalAgreement on a 10.8 s recording; Whisper + LocalAgreement 1.1 to 25.7 s.
+  - French ("Bonjour, je m'appelle …"): FastConformer writes English-looking words (100 % WER). All our models are English-only.
+- Decision: keep FastConformer. With our voices it made the fewest errors on every recording we compared (or tied), and it stayed under 0.2 s after warm-up. Our D4 decoder does run in the demo when kenlm can be compiled, but it waits more than 0.2 s on 4-second commands and made more errors on our voices. Before a live demo, make one warm-up request.
+- Would change our mind if: a proper test (more speakers and commands, tagged rows, the demo laptop) showed wav2vec2 + LocalAgreement under 0.2 s with fewer errors on short commands, or users speak another language (we would need a multilingual model).

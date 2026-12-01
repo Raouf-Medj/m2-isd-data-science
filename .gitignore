@@ -10,3 +10,5 @@ __pycache__/
 results/librispeech_wavs/
 # run_smoke.sh outputs
 results/smoke/
+# our own voices recorded by the live demo: keep the audio private (the .txt references are committed)
+results/demo_recordings/*.wav
