@@ -15,7 +15,7 @@ real-time constraints). Each group starts its own Git repository from it.
   repository.
 
 ## Our group: results, how to rerun them, who did what
-Our report is `REPORT.md`, our decisions `DECISIONS.md` (D1–D6), the slides `slides.pdf`. Every number comes
+Our report is `REPORT.md`, our decisions `DECISIONS.md` (D1–D7), the slides `slides.pdf`. Every number comes
 from `results/results.jsonl`. After the setup below, from the repository root (Windows PowerShell: same commands,
 set the milestone with `$env:DSP_MILESTONE = "d3"`):
 ```bash

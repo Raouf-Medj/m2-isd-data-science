@@ -1,0 +1,1 @@
+The first time a model runs after the server starts, the computer does some work only once. It prepares the model's calculations and sets up memory for them. Every later request reuses that setup, so it's fast.

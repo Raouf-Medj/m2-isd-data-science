@@ -1,7 +1,7 @@
 # Project S — Report: a push-to-talk speech recogniser on a laptop CPU
 
 Every number below comes from a row of `results/results.jsonl` or a figure of `results/figures/`; the decision
-entries D1–D6 of `DECISIONS.md` give the full evidence and the alternatives we rejected.
+entries D1–D7 of `DECISIONS.md` give the full evidence and the alternatives we rejected.
 
 ## Task and constraints
 We build the recogniser behind a **push-to-talk button**: the user holds the button, speaks one sentence, releases
@@ -28,7 +28,8 @@ We went from a classical recogniser to a streaming neural one, one decision at a
    the sentence. We compared two ways to show text while the user speaks: re-decoding an offline model with
    **LocalAgreement-2**, or a **native streaming transducer**. We chose the transducer **FastConformer-114M int8**
    (D5).
-4. **Final, limits.** We tested how the deployed system degrades with background noise (D6).
+4. **Final, limits.** We tested how the deployed system degrades with background noise (D6), and checked it
+   informally with our own voices (D7).
 
 ## Benchmark protocol
 - **Same data for every system**: 200 LibriSpeech test-clean utterances on day 2 (dev = first 100 for tuning the
@@ -91,10 +92,14 @@ and the 20M zipformer with 1 s of leading silence.
   release. Only white noise was tested; babble, music or reverberation may behave differently.
 - **Small samples.** 20 utterances (383 words) for streaming: one error is 0.26 point of WER. Differences of a few
   errors (FastConformer at 20 vs 10 dB: 16 vs 14 errors) are noise, not effects.
-- **Read speech only.** LibriSpeech is read audiobook speech. Spontaneous speech, accents and our own voices were
-  not measured. We did not log live microphone requests.
-- **Our day-2 LM could not run on the demo laptop.** `kenlm` needs a C++ compiler that the laptop does not have,
-  so the D4 decoder was measured on another machine and is unavailable in the demo.
+- **Read speech, and only an informal check with our own voices.** LibriSpeech is read audiobook speech. With our
+  own accented voices we only made a few informal takes in the live demo (D7, rows `task=demo` and
+  `task=demo_replay`, `cfg_milestone=untagged`): FastConformer still made the fewest errors (12.5 % against 62.5 to
+  75 % for the wav2vec2 systems on one command) and stayed under 0.2 s after a warm-up request, but this is not a
+  full test. Spontaneous speech and other languages were not measured: all our models are English-only.
+- **Our day-2 LM needs a C++ compiler.** `kenlm` could not be built on the laptop used for the day-3 rows, so the
+  D4 decoder was benchmarked on another machine. On a laptop with a compiler it runs in the demo (D7), but after a
+  4-second command it waits about 0.3 s, over our 0.2 s budget.
 - **Whisper timing.** Whisper-tiny's RTF in the streaming run is not monotonic in the step (2.99 / 18.69 / 1.31);
   we suspect repeated-token loops on cut buffers but did not check. It does not change the decision: Whisper is far
   from the front in any case.
